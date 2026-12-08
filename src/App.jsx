@@ -17,6 +17,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence, useScroll, useTransform, useSpring } from "framer-motion";
 import { Music2, X, Hand, Volume2, VolumeX } from "lucide-react";
 import * as THREE from "three";
+import { createPortal } from "react-dom";
 
 const NAME = "Baby Boo";
 
@@ -153,6 +154,9 @@ const songs = [
 // Your story as a growing album. To add a new visit later, copy the first
 // object, change date/place/title, and list the new photos (drop the image
 // files in /public first). The "to be continued" marker renders automatically.
+// Photos appear as polaroids on strings of fairy lights: 2 per string on phones,
+// 3 on laptops. Optional per photo: pos: "center 20%" to move the crop (the full
+// photo is always shown when she taps it), secret: true for the press-and-hold note.
 const timeline = [
   {
     date: "may 2026",
@@ -174,7 +178,7 @@ const timeline = [
     moments: [
       { src: "/photo-croffle.jpeg", caption: "I have never once been looked at the way she's looking at this croffle." },
       { src: "/photo-family.jpeg", caption: "everyone smiled on the first try. a family miracle." },
-      { src: "/photo-mirror.jpeg", caption: "love, travel, sarcasm. the wall wrote our bio before we did." },
+      { src: "/photo-mirror.jpeg", pos: "center 12%", caption: "love, travel, sarcasm. the wall wrote our bio before we did." },
       { src: "/photo-terrace.jpeg", caption: "caution: do not lean. we leaned anyway." },
     ],
   },
@@ -1443,193 +1447,324 @@ function HugExperience({ close }) {
   );
 }
 
-/* ============================ FLOATING FRAME — a photo suspended in space ============================ */
-// Each photo hangs in 3D: turned away and distant as it approaches, rotating to face her
-// as it reaches the centre of the screen, then turning away again. It bobs gently and
-// answers to the tilt of her phone.
+/* ============================ POLAROID WALL — photos pegged to strings of fairy lights ============================ */
+// Each visit is a set of strings. Each string holds 2 polaroids (phone) or 3 (laptop),
+// clipped on with a wooden peg, swaying gently under warm twinkling bulbs.
+// Tap a polaroid to see the full photo. The secret one also responds to press-and-hold.
 
-function FloatingFrame({ src, caption, deviceTilt, index = 0 }) {
-  const wrapRef = useRef(null);
-  const frameRef = useRef(null);
-  const shadowRef = useRef(null);
-  const capRef = useRef(null);
-  const tiltRef = useRef({ x: 0, y: 0 });
-  tiltRef.current = deviceTilt || { x: 0, y: 0 };
+const PIN = 12; // gap between the string and the top edge of a polaroid
+const TILTS = [-3.4, 2.6, -1.6, 3.1, -2.4, 1.9, -2.9, 2.2];
+const BULB_COLORS = ["255,228,176", "255,208,138", "255,236,200", "255,196,200"];
+
+function chunk(arr, n) {
+  const out = [];
+  for (let i = 0; i < arr.length; i += n) out.push(arr.slice(i, i + n));
+  return out;
+}
+
+function meetLabel() {
+  try {
+    return MEET_DATE.toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "Asia/Kolkata" }).toLowerCase();
+  } catch (e) { return "soon"; }
+}
+
+function Polaroid({ m, width, marginTop, tilt, phase, delay, onOpen }) {
+  const [ratio, setRatio] = useState(1);
+  const [hold, setHold] = useState(0);
+  const [revealed, setRevealed] = useState(false);
+  const imgRef = useRef(null);
+  const press = useRef({ t: 0, x: 0, y: 0, moved: false, timer: null });
+
+  const pad = Math.max(7, Math.round(width * 0.065));
+  const imgW = width - pad * 2;
+  const r = Math.max(0.8, Math.min(1.34, ratio)); // portrait 4:5 … landscape 4:3
+  const imgH = imgW / r;
+  const small = width < 200;
 
   useEffect(() => {
-    const wrap = wrapRef.current, frame = frameRef.current;
-    if (!wrap || !frame) return;
-    const dir = index % 2 === 0 ? 1 : -1;
-    const phase = index * 1.7;
-    const cur = { ry: dir * 42, rx: 14, tz: -190, op: 0, y: 0 };
-    const t0 = performance.now();
-    let raf;
+    const img = imgRef.current;
+    if (img && img.complete && img.naturalWidth) setRatio(img.naturalWidth / img.naturalHeight);
+  }, [m.src]);
 
-    const loop = () => {
-      raf = requestAnimationFrame(loop);
-      if (wrap.offsetParent === null) return; // section hidden
-      const r = wrap.getBoundingClientRect();
-      const vh = window.innerHeight || 1;
-      if (r.bottom < -vh * 0.5 || r.top > vh * 1.5) return; // far off-screen
+  const stopTimer = () => { clearInterval(press.current.timer); press.current.timer = null; };
+  useEffect(() => stopTimer, []);
 
-      const t = (performance.now() - t0) / 1000;
-      const c = (r.top + r.height / 2 - vh / 2) / vh; // 0 when centred
-      const a = Math.max(-1, Math.min(1, c * 1.7));
-      const away = Math.abs(a);
-      const tl = tiltRef.current;
-
-      const target = {
-        ry: dir * away * 42 + Math.sin(t * 0.5 + phase) * 3 + (tl.x || 0) * 9,
-        rx: a * 16 + Math.cos(t * 0.4 + phase) * 2 - (tl.y || 0) * 9,
-        tz: -away * 190,
-        op: 1 - away * 0.5,
-        y: Math.sin(t * 0.9 + phase) * 7,
-      };
-      cur.ry += (target.ry - cur.ry) * 0.1;
-      cur.rx += (target.rx - cur.rx) * 0.1;
-      cur.tz += (target.tz - cur.tz) * 0.1;
-      cur.op += (target.op - cur.op) * 0.1;
-      cur.y += (target.y - cur.y) * 0.1;
-
-      const rz = Math.sin(t * 0.6 + phase) * 1.1;
-      frame.style.transform = `translate3d(0, ${cur.y.toFixed(2)}px, ${cur.tz.toFixed(1)}px) rotateX(${cur.rx.toFixed(2)}deg) rotateY(${cur.ry.toFixed(2)}deg) rotateZ(${rz.toFixed(2)}deg)`;
-      frame.style.opacity = cur.op.toFixed(3);
-      if (shadowRef.current) {
-        shadowRef.current.style.transform = `scaleX(${(1 - cur.y / 60).toFixed(3)})`;
-        shadowRef.current.style.opacity = Math.max(0, 0.55 * cur.op - cur.y / 70).toFixed(3);
-      }
-      if (capRef.current) capRef.current.style.opacity = Math.max(0, 1 - away * 1.3).toFixed(3);
-    };
-    loop();
-    return () => cancelAnimationFrame(raf);
-  }, [index]);
+  const down = (e) => {
+    if (m.empty) return;
+    press.current = { t: performance.now(), x: e.clientX, y: e.clientY, moved: false, timer: null };
+    if (m.secret && !revealed) {
+      const t0 = performance.now();
+      press.current.timer = setInterval(() => {
+        const p = Math.min(1, (performance.now() - t0) / 3000);
+        setHold(p);
+        if (p >= 1) {
+          stopTimer();
+          setRevealed(true);
+          setHold(0);
+          if (navigator.vibrate) navigator.vibrate([20, 40, 20]);
+        }
+      }, 40);
+    }
+  };
+  const move = (e) => {
+    const p = press.current;
+    if (!p.t) return;
+    if (Math.abs(e.clientX - p.x) + Math.abs(e.clientY - p.y) > 10) { p.moved = true; stopTimer(); setHold(0); }
+  };
+  const up = () => {
+    const p = press.current;
+    if (!p.t) return;
+    const quick = performance.now() - p.t < 380;
+    stopTimer();
+    if (!revealed) setHold(0);
+    if (!p.moved && quick) {
+      if (revealed) setRevealed(false);
+      else if (!m.empty) onOpen(m);
+    }
+    p.t = 0;
+  };
+  const cancel = () => { stopTimer(); setHold(0); press.current.t = 0; };
 
   return (
-    <div ref={wrapRef} className="relative mx-auto" style={{ perspective: "1100px" }}>
-      <div ref={frameRef} className="relative" style={{ transformStyle: "preserve-3d", willChange: "transform, opacity", opacity: 0 }}>
-        {/* back plate — gives the frame real thickness when it turns */}
-        <div
-          className="absolute inset-0 rounded-[20px]"
-          style={{ transform: "translateZ(-24px)", background: "rgba(232,195,158,0.10)", border: "1px solid rgba(232,195,158,0.3)", boxShadow: "0 0 60px rgba(232,195,158,0.22)" }}
-        />
-        <div
-          className="relative rounded-[20px] overflow-hidden grain"
-          style={{ border: "1px solid rgba(232,195,158,0.35)", boxShadow: "0 34px 90px rgba(0,0,0,0.6), 0 0 0 7px rgba(255,255,255,0.03)" }}
-        >
-          <img src={src} alt="us" draggable={false} style={{ width: "100%", display: "block", filter: "saturate(1.05) contrast(1.02)" }} />
-          <div className="absolute inset-0 pointer-events-none" style={{ background: "radial-gradient(circle at center, transparent 55%, rgba(10,14,39,0.45) 100%)" }} />
-          <div className="absolute inset-0 pointer-events-none" style={{ background: "linear-gradient(110deg, rgba(255,255,255,0.10) 0%, transparent 38%, transparent 100%)" }} />
-        </div>
+    <motion.div
+      initial={{ opacity: 0, y: -22, rotate: tilt }}
+      animate={{ opacity: 1, y: 0, rotate: [tilt - 1.1, tilt + 1.1, tilt - 1.1] }}
+      transition={{
+        opacity: { duration: 0.9, delay },
+        y: { duration: 1.2, delay, ease: [0.22, 1, 0.36, 1] },
+        rotate: { duration: 5 + phase, repeat: Infinity, ease: "easeInOut" },
+      }}
+      className="relative flex-shrink-0"
+      style={{ width, marginTop, transformOrigin: `50% ${-PIN}px` }}
+    >
+      {/* wooden peg clipping the polaroid to the string */}
+      <div
+        className="absolute left-1/2 pointer-events-none"
+        style={{
+          top: -PIN - 4, width: 9, height: 24, marginLeft: -4.5, zIndex: 2, borderRadius: 2,
+          background: "linear-gradient(90deg, #a9825b 0%, #d6b48c 45%, #b48d64 100%)",
+          boxShadow: "0 2px 4px rgba(0,0,0,0.45)",
+        }}
+      >
+        <div style={{ position: "absolute", left: 0, right: 0, top: 9, height: 2, background: "rgba(90,70,50,0.55)" }} />
       </div>
 
-      {/* soft pool of light beneath, breathing with the float */}
+      {/* the polaroid */}
       <div
-        ref={shadowRef}
-        className="mx-auto"
-        style={{ width: "62%", height: 18, marginTop: 20, borderRadius: "50%", background: "radial-gradient(ellipse, rgba(232,195,158,0.4), transparent 70%)", filter: "blur(8px)", opacity: 0 }}
-      />
-      <p ref={capRef} className="display italic text-center mt-4 text-xl sm:text-2xl px-6" style={{ color: "#EAE6F0", opacity: 0 }}>
-        {caption}
-      </p>
-      <div className="flex justify-center mt-5"><Lily size={26} opacity={0.5} /></div>
+        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel} onPointerLeave={cancel}
+        style={{
+          padding: `${pad}px ${pad}px 0`,
+          background: "linear-gradient(160deg, #fbf7ef 0%, #f2ecdf 100%)",
+          borderRadius: 3,
+          boxShadow: "0 16px 30px rgba(0,0,0,0.5), 0 3px 8px rgba(0,0,0,0.35)",
+          cursor: m.empty ? "default" : "pointer",
+          userSelect: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none",
+        }}
+      >
+        <div
+          className="relative overflow-hidden"
+          style={{
+            width: imgW, height: imgH, borderRadius: 1,
+            background: m.empty ? "transparent" : "#1a1a1f",
+            border: m.empty ? "1.5px dashed rgba(120,100,80,0.45)" : "none",
+            boxShadow: m.empty ? "none" : "inset 0 0 0 1px rgba(0,0,0,0.12)",
+            transition: "height 0.5s ease",
+          }}
+        >
+          {m.empty ? (
+            <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-2">
+              <span className="eyebrow" style={{ fontSize: 8.5, color: "rgba(90,74,58,0.6)" }}>saved for</span>
+              <span className="display italic" style={{ fontSize: small ? 18 : 22, color: "#5b4a3a", marginTop: 4 }}>{meetLabel()}</span>
+            </div>
+          ) : (
+            <>
+              <img
+                ref={imgRef}
+                src={m.src}
+                alt=""
+                draggable={false}
+                onLoad={(e) => setRatio(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight)}
+                style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: m.pos || "center 35%", display: "block", filter: "saturate(1.05) contrast(1.03)" }}
+              />
+              {/* faint gloss */}
+              <div className="absolute inset-0 pointer-events-none" style={{ background: "linear-gradient(125deg, rgba(255,255,255,0.14) 0%, transparent 35%)" }} />
+              {/* secret: warmth builds while holding */}
+              {hold > 0 && (
+                <div className="absolute inset-0 pointer-events-none" style={{ background: `radial-gradient(circle, rgba(232,195,158,${0.55 * hold}) 0%, transparent 75%)` }} />
+              )}
+              <AnimatePresence>
+                {revealed && (
+                  <motion.div
+                    initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.9 }}
+                    className="absolute inset-0 flex items-center justify-center text-center"
+                    style={{ background: "rgba(10,14,39,0.88)", padding: 10 }}
+                  >
+                    <p className="display italic" style={{ fontSize: small ? 12 : 14.5, lineHeight: 1.4, color: "#EAE6F0" }}>
+                      You held on. That's all I'll ever ask of us — that we hold on.
+                    </p>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </>
+          )}
+        </div>
+
+        {/* caption, written in the white space */}
+        <div
+          className="flex flex-col items-center justify-center text-center"
+          style={{ minHeight: Math.round(width * 0.27), padding: `${Math.round(pad * 1.1)}px ${Math.round(pad * 0.5)}px ${Math.round(pad * 1.3)}px` }}
+        >
+          <p className="display italic" style={{ fontSize: small ? 11.5 : 13.5, lineHeight: 1.35, color: "#3b3127" }}>
+            {m.empty ? "this spot is saved for us." : m.caption}
+          </p>
+          {m.secret && !revealed && (
+            <span className="eyebrow" style={{ fontSize: 7.5, marginTop: 6, color: "rgba(90,74,58,0.5)" }}>
+              {hold > 0 ? "keep holding…" : "press & hold"}
+            </span>
+          )}
+        </div>
+      </div>
+    </motion.div>
+  );
+}
+
+function PolaroidRow({ items, W, cols, gap, seed, onOpen }) {
+  const c = (W - (cols - 1) * gap) / cols;
+  const k = items.length;
+  const start = (W - (k * c + (k - 1) * gap)) / 2;
+  const sag = Math.min(30, W * 0.06);
+  const top = 8;
+  const yAt = (x) => top + 4 * sag * (x / W) * (1 - x / W);
+  const centers = items.map((_, i) => start + i * (c + gap) + c / 2);
+
+  const step = W < 420 ? 23 : 29;
+  const bulbs = [];
+  for (let x = step / 2, n = 0; x < W; x += step, n++) {
+    if (centers.some((cx) => Math.abs(cx - x) < 15)) continue;
+    bulbs.push({ x, y: yAt(x), col: BULB_COLORS[(n + seed) % BULB_COLORS.length], d: ((n * 7 + seed * 3) % 11) * 0.27, dur: 2.2 + ((n + seed) % 5) * 0.45 });
+  }
+
+  return (
+    <div className="relative w-full" style={{ marginBottom: W < 420 ? 26 : 34 }}>
+      <svg width={W} height={top + sag + 24} className="absolute left-0 top-0" style={{ overflow: "visible", pointerEvents: "none" }}>
+        <defs>
+          <radialGradient id={`bulbGlow${seed}`}>
+            <stop offset="0%" stopColor="rgba(255,220,160,0.75)" />
+            <stop offset="100%" stopColor="rgba(255,220,160,0)" />
+          </radialGradient>
+        </defs>
+        <path d={`M0 ${top} Q ${W / 2} ${top + 2 * sag} ${W} ${top}`} fill="none" stroke="rgba(206,184,156,0.6)" strokeWidth="1.1" />
+        {bulbs.map((b, i) => (
+          <g key={i} className="fairy-bulb" style={{ animationDelay: `${b.d}s`, animationDuration: `${b.dur}s` }}>
+            <line x1={b.x} y1={b.y} x2={b.x} y2={b.y + 4} stroke="rgba(150,135,115,0.7)" strokeWidth="1" />
+            <circle cx={b.x} cy={b.y + 8} r="9" fill={`url(#bulbGlow${seed})`} />
+            <ellipse cx={b.x} cy={b.y + 8} rx="2.3" ry="3" fill={`rgb(${b.col})`} />
+          </g>
+        ))}
+      </svg>
+      <div className="relative flex items-start" style={{ paddingLeft: start, gap }}>
+        {items.map((m, i) => (
+          <Polaroid
+            key={m.src || `empty-${i}`}
+            m={m}
+            width={c}
+            marginTop={yAt(centers[i]) + PIN}
+            tilt={TILTS[(seed + i) % TILTS.length]}
+            phase={((seed + i) % 4) * 0.7}
+            delay={0.15 + i * 0.12}
+            onOpen={onOpen}
+          />
+        ))}
+      </div>
     </div>
   );
 }
 
-/* ============================ TIMELINE — the growing album ============================ */
+function PolaroidWall() {
+  const ref = useRef(null);
+  const [W, setW] = useState(0);
+  const [open, setOpen] = useState(null);
 
-function TimelineView({ deviceTilt }) {
+  // measure the wall; re-measures when the section becomes visible
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setW(el.clientWidth));
+    ro.observe(el);
+    setW(el.clientWidth);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e) => { if (e.key === "Escape") setOpen(null); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+
+  const cols = W >= 560 ? 3 : 2;
+  const gap = W >= 560 ? 28 : 14;
+
   return (
-    <div className="relative">
-      {/* the golden thread */}
-      <motion.div
-        initial={{ scaleY: 0 }}
-        animate={{ scaleY: 1 }}
-        transition={{ duration: 2.5, ease: "easeOut" }}
-        className="absolute left-[14px] top-0 bottom-0 w-px"
-        style={{
-          transformOrigin: "top",
-          background: "linear-gradient(to bottom, rgba(232,195,158,0.7), rgba(232,195,158,0.35) 70%, transparent)",
-          boxShadow: "0 0 8px rgba(232,195,158,0.4)",
-        }}
-      />
-
-      {timeline.map((visit, vi) => (
-        <div key={vi} className="relative">
-          {/* visit node — glowing dot + date */}
-          <motion.div
-            initial={{ opacity: 0, x: -10 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 1.2 }}
-            className="flex items-center gap-4 mb-3"
-          >
-            <motion.div
-              animate={{ opacity: [0.6, 1, 0.6], scale: [1, 1.25, 1] }}
-              transition={{ duration: 3, repeat: Infinity, ease: "easeInOut" }}
-              className="rounded-full flex-shrink-0"
-              style={{
-                width: 13, height: 13, marginLeft: 8,
-                background: "radial-gradient(circle, #fff, #ffe5b0 55%, #e8c39e)",
-                boxShadow: "0 0 18px rgba(232,195,158,0.9)",
-              }}
-            />
-            <div>
+    <div ref={ref} className="w-full">
+      {W > 0 && timeline.map((visit, vi) => (
+        <div key={vi} style={{ marginBottom: 18 }}>
+          {/* visit header */}
+          <div className="flex flex-col items-center text-center mb-7">
+            <div className="flex items-center gap-3">
+              <div className="h-px w-8" style={{ background: "linear-gradient(to right, transparent, rgba(232,195,158,0.55))" }} />
               <p className="eyebrow text-[10px]" style={{ color: "#E8C39E" }}>{visit.date} · {visit.place}</p>
+              <div className="h-px w-8" style={{ background: "linear-gradient(to left, transparent, rgba(232,195,158,0.55))" }} />
             </div>
-          </motion.div>
-          <motion.p
-            initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 1.4, delay: 0.3 }}
-            className="display italic text-lg sm:text-xl mb-10 pl-10" style={{ color: "rgba(234,230,240,0.75)" }}
-          >
-            {visit.title}
-          </motion.p>
-
-          {/* moments hanging off the thread */}
-          <div className="space-y-14 pl-10 pb-14">
-            {visit.moments.map((m, mi) => {
-              const card = (
-                <FloatingFrame src={m.src} caption={m.caption} deviceTilt={deviceTilt} index={mi} />
-              );
-              return (
-                <div key={mi} className="relative">
-                  {/* small dot on the thread for each moment */}
-                  <div
-                    className="absolute rounded-full"
-                    style={{
-                      left: -29, top: 28, width: 7, height: 7,
-                      background: "rgba(232,195,158,0.7)",
-                      boxShadow: "0 0 8px rgba(232,195,158,0.5)",
-                    }}
-                  />
-                  {m.secret ? <HoldSecret>{card}</HoldSecret> : card}
-                </div>
-              );
-            })}
+            <p className="display italic text-lg sm:text-xl mt-2" style={{ color: "rgba(234,230,240,0.75)" }}>{visit.title}</p>
           </div>
+          {chunk(visit.moments, cols).map((row, ri) => (
+            <PolaroidRow key={ri} items={row} W={W} cols={cols} gap={gap} seed={vi * 7 + ri * 3} onOpen={setOpen} />
+          ))}
         </div>
       ))}
 
-      {/* to be continued — the waiting spot for the next visit */}
-      <motion.div
-        initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 1.6 }}
-        className="flex items-center gap-4 pb-2"
-      >
-        <motion.div
-          animate={{ opacity: [0.3, 0.8, 0.3], scale: [1, 1.18, 1] }}
-          transition={{ duration: 2.6, repeat: Infinity, ease: "easeInOut" }}
-          className="rounded-full flex-shrink-0"
-          style={{
-            width: 13, height: 13, marginLeft: 8,
-            border: "1.5px solid rgba(232,195,158,0.8)",
-            background: "transparent",
-            boxShadow: "0 0 12px rgba(232,195,158,0.4)",
-          }}
-        />
+      {/* to be continued — an empty polaroid saved for the next visit */}
+      {W > 0 && (
         <div>
-          <p className="display italic text-lg sm:text-xl" style={{ color: "#E8C39E" }}>to be continued…</p>
-          <p className="text-xs italic mt-1" style={{ color: "rgba(234,230,240,0.45)" }}>the next chapter is waiting for us.</p>
+          <div className="flex flex-col items-center text-center mb-7">
+            <p className="display italic text-lg sm:text-xl" style={{ color: "#E8C39E" }}>to be continued…</p>
+            <p className="text-xs italic mt-1" style={{ color: "rgba(234,230,240,0.45)" }}>the string has room for a lot more of us.</p>
+          </div>
+          <PolaroidRow items={[{ empty: true }]} W={W} cols={cols} gap={gap} seed={99} onOpen={() => {}} />
         </div>
-      </motion.div>
+      )}
+
+      {/* full photo, rendered at the page root so nothing can clip it */}
+      {createPortal(
+        <AnimatePresence>
+          {open && (
+            <motion.div
+              className="fixed inset-0 flex items-center justify-center px-5"
+              style={{ zIndex: 130, background: "rgba(5,8,22,0.86)", backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)" }}
+              initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+              onClick={() => setOpen(null)}
+            >
+              <motion.div
+                initial={{ scale: 0.88, rotate: -3, opacity: 0 }}
+                animate={{ scale: 1, rotate: -1, opacity: 1 }}
+                exit={{ scale: 0.9, opacity: 0 }}
+                transition={{ type: "spring", damping: 22, stiffness: 200 }}
+                style={{ padding: "14px 14px 0", background: "linear-gradient(160deg, #fbf7ef 0%, #f2ecdf 100%)", borderRadius: 4, boxShadow: "0 30px 80px rgba(0,0,0,0.6)", maxWidth: "min(92vw, 560px)" }}
+              >
+                <img src={open.src} alt="" draggable={false} style={{ display: "block", maxWidth: "100%", maxHeight: "68vh", objectFit: "contain", margin: "0 auto" }} />
+                <p className="display italic text-center" style={{ fontSize: 16, lineHeight: 1.4, color: "#3b3127", padding: "16px 10px 20px", maxWidth: 520, margin: "0 auto" }}>
+                  {open.caption}
+                </p>
+              </motion.div>
+              <p className="absolute left-0 right-0 text-center text-[11px] eyebrow" style={{ bottom: "calc(2rem + env(safe-area-inset-bottom,0px))", color: "rgba(234,230,240,0.45)" }}>
+                tap anywhere to close
+              </p>
+            </motion.div>
+          )}
+        </AnimatePresence>,
+        document.body
+      )}
     </div>
   );
 }
@@ -2065,7 +2200,7 @@ function Firefly({ x, y, f }) {
 
 /* ============================ COUNTDOWN — until we meet ============================ */
 // Live ticking countdown to the next time they're together.
-const MEET_DATE = new Date("2026-12-02T11:15:00+05:30"); // 2 December 2026, 11:15 AM IST
+const MEET_DATE = new Date("2026-12-21T00:00:00+05:30"); // 21 December 2026, IST
 
 function useCountdown(target) {
   const [now, setNow] = useState(() => Date.now());
@@ -2106,7 +2241,7 @@ function CountdownScene() {
           <h2 className="display text-center font-light leading-tight mb-2" style={{ fontSize: "clamp(1.8rem,6vw,3rem)" }}>
             Until I get to hold you again
           </h2>
-          <p className="text-center text-sm mb-10 italic" style={{ color: "rgba(234,230,240,0.5)" }}>2nd december · 11:15 am · counting every second.</p>
+          <p className="text-center text-sm mb-10 italic" style={{ color: "rgba(234,230,240,0.5)" }}>21st december · counting every second.</p>
 
           <div className="flex items-start justify-center gap-3 sm:gap-6">
             {units.map((u, i) => (
@@ -2913,7 +3048,7 @@ function HoroscopeScene() {
     advice: pick(HORO.advice),
     drink: pick(HORO.drinks),
     mood: pick(HORO.moods),
-    number: r() < 0.25 ? "2 (as in 2 December)" : String(1 + Math.floor(r() * 99)),
+    number: r() < 0.25 ? "21 (as in 21 December)" : String(1 + Math.floor(r() * 99)),
     drama: 2 + Math.floor(r() * 4),
     coffee: 3 + Math.floor(r() * 3),
   };
@@ -3695,12 +3830,12 @@ export default function App() {
 
           {/* 13 · TIMELINE — our story, so far (the growing album) */}
           <Scene id="ch-timeline" hidden={!showChapter("ch-timeline")} tall>
-            <div className="w-full max-w-lg">
+            <div className="w-full max-w-3xl">
               <ChapterLabel num="xiii" title="our story, so far" />
               <h2 className="display text-center font-light leading-tight mb-3" style={{ fontSize: "clamp(2rem,7vw,3.5rem)" }}>Every time we meet,</h2>
               <p className="text-center text-sm mb-14 italic" style={{ color: "rgba(234,230,240,0.5)" }}>this page grows a little longer.</p>
 
-              <TimelineView deviceTilt={deviceTilt} />
+              <PolaroidWall />
 
               <motion.p initial={{ opacity: 0 }} animate={{ opacity: 0.5, y: 0 }} transition={{ duration: 2, delay: 0.8 }}
                 className="text-center text-xs mt-14 eyebrow" style={{ color: "#A8C5F0" }}>the end · and also, the beginning</motion.p>
@@ -3865,6 +4000,8 @@ function StyleTag() {
       .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
       .grain { position: relative; }
       .grain.fixed { position: fixed; }
+      @keyframes fairyTwinkle { 0%, 100% { opacity: 0.5; } 50% { opacity: 1; } }
+      .fairy-bulb { animation: fairyTwinkle 2.6s ease-in-out infinite; }
       .grain.absolute { position: absolute; }
       .grain.sticky { position: sticky; }
       .grain::after {
