@@ -182,6 +182,18 @@ const timeline = [
       { src: "/photo-terrace.jpeg", caption: "caution: do not lean. we leaned anyway." },
     ],
   },
+  {
+    date: "wedding season",
+    place: "plus-ones",
+    title: "someone else's wedding, our favourite photos",
+    moments: [
+      { src: "/photo-wedding-green.jpeg", pos: "center 25%", caption: "we didn't plan to match. the universe just likes us." },
+      { src: "/photo-wedding-chandelier.jpeg", pos: "center 45%", caption: "she's laughing at my joke. it was not a good joke." },
+      { src: "/photo-wedding-dupatta.jpeg", pos: "center 45%", caption: "I'm not following you. I'm escorting the dupatta." },
+      { src: "/photo-wedding-sunflowers.jpeg", pos: "center 55%", caption: "walking under sunflowers like it's our wedding. it was not our wedding." },
+      { src: "/photo-wedding-lights.jpeg", pos: "center 22%", caption: "fairy lights everywhere, and I still only looked at you." },
+    ],
+  },
 ];
 
 /* ============================ HELPERS ============================ */
