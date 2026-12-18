@@ -3143,9 +3143,9 @@ const OWED_MINUTES = 180;                                // 3 hours of silence
 const INTEREST_LINES = Math.round(OWED_MINUTES * 0.18);  // 18% interest = 32
 
 const FEELINGS = [
-  "I missed you.", "I should have texted.", "I love you.", "thinking about you.",
+  "I'm sorry I went quiet.", "I should have said it out loud.", "I love you.", "thinking about you.",
   "I was wrong.", "you were right.", "you are always right. (legally binding)",
-  "my phone was right there. I know.", "sorry sorry sorry.", "I love your face.",
+  "you were right there on the call. I know.", "sorry sorry sorry.", "I love your face.",
   "please don't be mad. ok, be mad. then forgive me.", "I owe you a hug.",
   "you deserved to know.", "I'm an idiot. a very sorry idiot.", "still sorry.",
   "you're cute when you're angry. still sorry.", "I should've just said it.",
@@ -3153,8 +3153,8 @@ const FEELINGS = [
   "I'm learning. slowly. sorry.", "I'd rather fight with you than laugh with anyone else.",
   "I promise to use my words.", "the silence was loud. I know.", "I love you. again.",
   "you matter more than my pride.", "this is minute-by-minute grovelling.",
-  "I miss your voice.", "feelings, delivered late, but delivered.", "still thinking about you.",
-  "you're the best thing I have.", "I promise to text back faster than a croffle disappears.",
+  "you were looking right at me. I should have talked.", "feelings, delivered late, but delivered.", "still thinking about you.",
+  "you're the best thing I have.", "I promise to say it faster than a croffle disappears.",
   "I'm sorry. (this one counts double)", "no more going quiet.", "you can stay mad for a bit. I'll wait.",
   "I love you more than I'm bad at communicating. which is a lot.",
   "I know 'I'm sorry' isn't enough. here are 212 of them.",
@@ -3170,7 +3170,7 @@ const INTEREST = [
   "one extra 'I love you'", "a forehead kiss (delivered in person)", "you pick the next 3 movies",
   "I hold all the shopping bags", "one cold coffee, no sugar, on me", "a hug that lasts too long",
   "unlimited 'you were right's", "you get the window seat. forever.", "I listen to your whole rant. no advice.",
-  "a croffle. maybe two.", "one dramatic apology in public, if requested", "I text first. always.",
+  "a croffle. maybe two.", "one dramatic apology in public, if requested", "I say how I feel first. always.",
   "front row on the next rollercoaster", "a full day of you deciding everything",
   "a voice note saying I love you", "one bad joke you're allowed to ignore",
 ];
@@ -3385,7 +3385,7 @@ function ApologyMode({ onDone }) {
             <h1 className="display font-light leading-tight mb-4" style={{ fontSize: "clamp(2rem,8vw,3.4rem)", color: "#E8C39E" }}>
               Thank you.
             </h1>
-            <p className="display italic text-lg sm:text-xl max-w-md" style={{ color: "#EAE6F0" }}>I'm calling you right now.</p>
+            <p className="display italic text-lg sm:text-xl max-w-md" style={{ color: "#EAE6F0" }}>Now look at me on the call. I'm right here, and I'm not going quiet again.</p>
             <p className="text-xs italic mt-3" style={{ color: "rgba(234,230,240,0.5)" }}>(and yes. still your stupid. always.)</p>
             <motion.button initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 2.2, duration: 1 }}
               whileTap={{ scale: 0.96 }} onClick={onDone}
