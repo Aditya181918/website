@@ -3399,7 +3399,7 @@ function ApologyMode({ onDone }) {
             <h1 className="display font-light leading-tight mb-4" style={{ fontSize: "clamp(2rem,8vw,3.4rem)", color: "#E8C39E" }}>
               Thank you.
             </h1>
-            <p className="display italic text-lg sm:text-xl max-w-md" style={{ color: "#EAE6F0" }}>Now look at me on the call. I'm right here, and I'm not going quiet again.</p>
+            <p className="display italic text-lg sm:text-xl max-w-md" style={{ color: "#EAE6F0" }}>I'm right here on the call. Please forgive me, and talk to me now. Say anything. I'm listening, and I'm not going quiet again.</p>
             <p className="text-xs italic mt-3" style={{ color: "rgba(234,230,240,0.5)" }}>(and yes. still your stupid. always.)</p>
             <motion.button initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 2.2, duration: 1 }}
               whileTap={{ scale: 0.96 }} onClick={onDone}
