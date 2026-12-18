@@ -3130,6 +3130,290 @@ function HoroscopeScene() {
   );
 }
 
+/* ============================ APOLOGY MODE ============================ */
+// Shown after login, before the site. Turn off by setting APOLOGY_MODE = false.
+// It shows on every visit, even after she taps "Yes", until this is set to false.
+
+const APOLOGY_MODE = true;
+
+const APOLOGY_SENTENCE = "cutieeee pieee, i am sorry for messing up. again. I should have just told you how I felt instead of going quiet. That's on me and I'm sorry. I am stupid i know but i am your stupid right?";
+
+const OWED_MINUTES = 180;                                // 3 hours of silence
+const INTEREST_LINES = Math.round(OWED_MINUTES * 0.18);  // 18% interest = 32
+
+const FEELINGS = [
+  "I'm sorry I went quiet.", "I should have said it out loud.", "I love you.", "thinking about you.",
+  "I was wrong.", "you were right.", "you are always right. (legally binding)",
+  "you were right there on the call. I know.", "sorry sorry sorry.", "I love your face.",
+  "please don't be mad. ok, be mad. then forgive me.", "I owe you a hug.",
+  "you deserved to know.", "I'm an idiot. a very sorry idiot.", "still sorry.",
+  "you're cute when you're angry. still sorry.", "I should've just said it.",
+  "my brain went on airplane mode. no excuse.", "you're my favourite person.",
+  "I'm learning. slowly. sorry.", "I'd rather fight with you than laugh with anyone else.",
+  "I promise to use my words.", "the silence was loud. I know.", "I love you. again.",
+  "you matter more than my pride.", "this is minute-by-minute grovelling.",
+  "you were looking right at me. I should have talked.", "feelings, delivered late, but delivered.", "still thinking about you.",
+  "you're the best thing I have.", "I promise to say it faster than a croffle disappears.",
+  "I'm sorry. (this one counts double)", "no more going quiet.", "you can stay mad for a bit. I'll wait.",
+  "I love you more than I'm bad at communicating. which is a lot.",
+  "I know 'I'm sorry' isn't enough. here are 212 of them.",
+];
+
+const BIG_MINUTES = {
+  60: "one hour in, and I already know I should have just said it.",
+  120: "two hours of silence. two hours of me being stupid. zero hours of not loving you.",
+  180: "that's all 180 minutes paid back. now the interest.",
+};
+
+const INTEREST = [
+  "one extra 'I love you'", "a forehead kiss (delivered in person)", "you pick the next 3 movies",
+  "I hold all the shopping bags", "one cold coffee, no sugar, on me", "a hug that lasts too long",
+  "unlimited 'you were right's", "you get the window seat. forever.", "I listen to your whole rant. no advice.",
+  "a croffle. maybe two.", "one dramatic apology in public, if requested", "I say how I feel first. always.",
+  "front row on the next rollercoaster", "a full day of you deciding everything",
+  "a voice note saying I love you", "one bad joke you're allowed to ignore",
+];
+
+function buildRepayment() {
+  const lines = [];
+  for (let m = 1; m <= OWED_MINUTES; m++) {
+    lines.push({ tag: `minute ${m}`, text: BIG_MINUTES[m] || FEELINGS[(m * 7) % FEELINGS.length], big: !!BIG_MINUTES[m] });
+  }
+  for (let i = 1; i <= INTEREST_LINES; i++) {
+    lines.push({ tag: `interest ${i}`, text: INTEREST[(i - 1) % INTEREST.length], interest: true });
+  }
+  return lines;
+}
+
+function ApologyMode({ onDone }) {
+  const [stage, setStage] = useState("intro"); // intro | paying | paid | verdict | forgiven
+  const [count, setCount] = useState(0);
+  const [noTries, setNoTries] = useState(0);
+  const [noPos, setNoPos] = useState(null);
+  const lines = useRef(buildRepayment()).current;
+  const timer = useRef(null);
+  const total = lines.length;
+
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  // lines pour in, slowly at first, then faster; the interest slows down so she can read it
+  useEffect(() => {
+    if (stage !== "paying") return;
+    if (count >= total) return; // stays here so she can read every line
+    const cur = lines[count];
+    let delay = count < 180 ? Math.max(24, 540 * Math.pow(0.86, count)) : 150;
+    if (cur && cur.big) delay = 1500;
+    if (count === 180) delay = 1400;
+    timer.current = setTimeout(() => setCount((c) => c + 1), delay);
+  }, [stage, count, total, lines]);
+
+  const skip = () => { clearTimeout(timer.current); setCount(total); };
+  const done = count >= total;
+  const listRef = useRef(null);
+  // once everything has arrived, glide back to minute 1 so she can read from the start
+  useEffect(() => {
+    if (!done || stage !== "paying") return;
+    const t = setTimeout(() => { if (listRef.current) listRef.current.scrollTo({ top: 0, behavior: "smooth" }); }, 900);
+    return () => clearTimeout(t);
+  }, [done, stage]);
+
+  const NO_TEXT = ["No", "are you sure?", "really sure?", "think again", "pleaseeee", "ok rude", "this button is tired", "it's giving up"];
+  const lastDodge = useRef(0);
+  const dodge = () => {
+    const now = performance.now();
+    if (now - lastDodge.current < 250) return; // one dodge per tap
+    lastDodge.current = now;
+    setNoTries((t) => {
+      if (t >= NO_TEXT.length) return t;
+      if (navigator.vibrate) navigator.vibrate(12);
+      const vw = window.innerWidth, vh = window.innerHeight;
+      const next = t + 1;
+      if (next >= NO_TEXT.length) setNoPos({ x: Math.max(12, (vw - 300) / 2), y: vh * 0.14 });
+      else setNoPos({ x: 16 + Math.random() * Math.max(10, vw - 200), y: 90 + Math.random() * Math.max(10, vh - 260) });
+      return next;
+    });
+  };
+  const noHandlers = {
+    onPointerEnter: (e) => { if (e.pointerType === "mouse") dodge(); },
+    onPointerDown: (e) => { if (e.pointerType !== "mouse") dodge(); },
+    onClick: (e) => { if (e.detail === 0) dodge(); },
+  };
+  const noDisabled = noTries >= NO_TEXT.length;
+
+  const forgive = () => {
+    if (navigator.vibrate) navigator.vibrate([30, 60, 30, 60, 60]);
+    setStage("forgiven");
+  };
+
+  const shown = done ? lines : lines.slice(Math.max(0, count - 60), count);
+  const paidMinutes = Math.min(count, OWED_MINUTES);
+  const paidInterest = Math.max(0, count - OWED_MINUTES);
+
+  return (
+    <motion.div
+      className="fixed inset-0 overflow-hidden"
+      style={{ zIndex: 140, background: "radial-gradient(circle at 50% 30%, rgba(30,26,52,0.97), rgba(10,14,39,0.99) 60%, #05060E)", color: "#EAE6F0" }}
+      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.8 }}
+    >
+      <AnimatePresence mode="wait">
+        {/* ── 1. the bill ── */}
+        {stage === "intro" && (
+          <motion.div key="intro" className="absolute inset-0 flex flex-col items-center justify-center text-center px-7"
+            initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -16 }} transition={{ duration: 0.8 }}>
+            <p className="eyebrow text-[10px] mb-5" style={{ color: "#E0A8B8" }}>overdue notice</p>
+            <h1 className="display font-light leading-tight mb-6" style={{ fontSize: "clamp(1.9rem,7vw,3.2rem)" }}>
+              I owe you 3 hours of feelings.
+            </h1>
+            <div className="rounded-2xl px-6 py-5 mb-9 text-left" style={{ border: "1px solid rgba(232,195,158,0.25)", background: "rgba(255,255,255,0.04)", minWidth: 260 }}>
+              {[["principal", `${OWED_MINUTES} minutes of feelings`], ["interest", "18% (non-negotiable)"], ["total due", `${total} feelings`]].map(([k, v], i) => (
+                <div key={k} className="flex justify-between gap-6 py-1.5" style={{ borderTop: i ? "1px solid rgba(232,195,158,0.12)" : "none" }}>
+                  <span className="eyebrow text-[9px] pt-1" style={{ color: "rgba(232,195,158,0.75)" }}>{k}</span>
+                  <span className="text-sm" style={{ color: i === 2 ? "#E8C39E" : "rgba(234,230,240,0.85)" }}>{v}</span>
+                </div>
+              ))}
+            </div>
+            <motion.button whileHover={{ scale: 1.04 }} whileTap={{ scale: 0.96 }} onClick={() => setStage("paying")}
+              className="display px-9 py-3.5 rounded-full text-base"
+              style={{ color: "#0A0E27", background: "linear-gradient(135deg, #E8C39E, #f3d9bd)", boxShadow: "0 8px 30px rgba(232,195,158,0.3)" }}>
+              accept payment
+            </motion.button>
+          </motion.div>
+        )}
+
+        {/* ── 2. the repayment ── */}
+        {stage === "paying" && (
+          <motion.div key="paying" className="absolute inset-0 flex flex-col items-center px-5"
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.6 }}
+            style={{ paddingTop: "calc(1.5rem + env(safe-area-inset-top,0px))", paddingBottom: "calc(1.5rem + env(safe-area-inset-bottom,0px))" }}>
+            <div className="text-center mb-3">
+              <p className="eyebrow text-[9px]" style={{ color: "#E0A8B8" }}>{done ? "repaid in full" : "repaying in full"}</p>
+              <p className="display tabular-nums mt-2" style={{ fontSize: "clamp(1.8rem,7vw,2.6rem)", color: "#E8C39E" }}>{count} / {total}</p>
+              <p className="text-[11px] mt-1" style={{ color: "rgba(234,230,240,0.5)" }}>
+                {done ? `all ${total} are here. scroll through them, take your time.` : `${paidMinutes} of ${OWED_MINUTES} minutes${paidInterest ? ` · ${paidInterest} of ${INTEREST_LINES} interest` : ""}`}
+              </p>
+              <div className="mx-auto mt-3 rounded-full overflow-hidden" style={{ width: 220, height: 3, background: "rgba(255,255,255,0.08)" }}>
+                <div style={{ width: `${(count / total) * 100}%`, height: "100%", background: "linear-gradient(90deg,#E8C39E,#E0A8B8)", transition: "width 0.2s linear" }} />
+              </div>
+            </div>
+            <div ref={listRef} className={`relative flex-1 w-full max-w-md no-scrollbar ${done ? "overflow-y-auto" : "overflow-hidden flex flex-col justify-end"}`}
+              style={done
+                ? { WebkitMaskImage: "linear-gradient(to bottom, transparent 0%, #000 6%, #000 92%, transparent 100%)", maskImage: "linear-gradient(to bottom, transparent 0%, #000 6%, #000 92%, transparent 100%)", WebkitOverflowScrolling: "touch", padding: "14px 0 24px" }
+                : { WebkitMaskImage: "linear-gradient(to bottom, transparent 0%, #000 35%)", maskImage: "linear-gradient(to bottom, transparent 0%, #000 35%)" }}>
+              {shown.map((l, i) => (
+                <motion.div key={done ? i : count - shown.length + i}
+                  initial={done ? false : { opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }}
+                  className="flex gap-3 py-1" style={{ alignItems: "baseline" }}>
+                  <span className="eyebrow flex-shrink-0" style={{ fontSize: 8.5, width: 84, whiteSpace: "nowrap", color: l.interest ? "#E0A8B8" : "rgba(168,197,240,0.55)" }}>{l.tag}</span>
+                  <span className={l.big ? "display italic" : ""} style={{ fontSize: l.big ? 17 : 14, color: l.big ? "#E8C39E" : l.interest ? "#F3D9BD" : "rgba(234,230,240,0.85)", lineHeight: 1.35 }}>
+                    {l.interest ? `+ ${l.text}` : l.text}
+                  </span>
+                </motion.div>
+              ))}
+            </div>
+            {done ? (
+              <motion.button initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 1.4, duration: 0.8 }}
+                whileTap={{ scale: 0.96 }} onClick={() => setStage("paid")}
+                className="display mt-4 px-8 py-3 rounded-full text-[15px]"
+                style={{ color: "#0A0E27", background: "linear-gradient(135deg, #E8C39E, #f3d9bd)", boxShadow: "0 8px 30px rgba(232,195,158,0.25)" }}>
+                continue when you're ready
+              </motion.button>
+            ) : (
+              <button onClick={skip} className="eyebrow text-[9px] mt-4" style={{ color: "rgba(234,230,240,0.4)" }}>show all of them now</button>
+            )}
+          </motion.div>
+        )}
+
+        {/* ── 3. the real apology ── */}
+        {stage === "paid" && (
+          <motion.div key="paid" className="absolute inset-0 flex flex-col items-center justify-center text-center px-7"
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 1 }}>
+            <p className="eyebrow text-[10px] mb-6" style={{ color: "#E8C39E" }}>paid in full · {total} feelings</p>
+            <motion.p
+              initial={{ opacity: 0, y: 14, filter: "blur(6px)" }} animate={{ opacity: 1, y: 0, filter: "blur(0px)" }} transition={{ duration: 1.6, delay: 0.4 }}
+              className="display leading-snug max-w-xl" style={{ fontSize: "clamp(1.35rem,4.8vw,2.1rem)", color: "#EAE6F0" }}>
+              {APOLOGY_SENTENCE}
+            </motion.p>
+            <motion.button initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 2.6, duration: 1 }}
+              whileTap={{ scale: 0.96 }} onClick={() => setStage("verdict")}
+              className="mt-12 px-8 py-3 rounded-full text-sm"
+              style={{ border: "1px solid rgba(232,195,158,0.4)", color: "rgba(234,230,240,0.85)", background: "rgba(255,255,255,0.04)" }}>
+              one more question…
+            </motion.button>
+          </motion.div>
+        )}
+
+        {/* ── 4. the verdict ── */}
+        {stage === "verdict" && (
+          <motion.div key="verdict" className="absolute inset-0 flex flex-col items-center justify-center text-center px-7"
+            initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.8 }}>
+            <h1 className="display font-light leading-tight mb-3" style={{ fontSize: "clamp(2rem,8vw,3.4rem)" }}>
+              Do you forgive me, {NAME}?
+            </h1>
+            <p className="text-sm italic mb-12" style={{ color: "rgba(234,230,240,0.5)" }}>
+              {noTries === 0 ? "take your time. (there's only one right answer.)" : noDisabled ? "well. that settles it." : `attempts to say no: ${noTries}`}
+            </p>
+            <div className="flex items-center justify-center gap-6" style={{ minHeight: 140 }}>
+              <motion.button
+                animate={{ scale: Math.min(1.9, 1 + noTries * 0.12) }} transition={{ type: "spring", stiffness: 260, damping: 14 }}
+                whileTap={{ scale: Math.min(1.85, 0.95 + noTries * 0.12) }}
+                onClick={forgive}
+                className="display px-10 py-4 rounded-full text-lg"
+                style={{ color: "#0A0E27", background: "linear-gradient(135deg, #E8C39E, #f3d9bd)", boxShadow: `0 8px ${30 + noTries * 8}px rgba(232,195,158,${0.3 + noTries * 0.05})` }}>
+                Yes
+              </motion.button>
+              {!noPos && (
+                <button {...noHandlers}
+                  className="px-7 py-3 rounded-full text-sm"
+                  style={{ border: "1px solid rgba(234,230,240,0.25)", color: "rgba(234,230,240,0.7)", background: "transparent", touchAction: "manipulation" }}>
+                  No
+                </button>
+              )}
+            </div>
+            {noPos && (
+              <motion.button
+                animate={{ left: noPos.x, top: noPos.y, scale: noDisabled ? 0.85 : Math.max(0.55, 1 - noTries * 0.07), opacity: noDisabled ? 0.45 : 1 }}
+                transition={{ type: "spring", stiffness: 320, damping: 22 }}
+                {...noHandlers}
+                disabled={noDisabled}
+                className="fixed px-6 py-3 rounded-full text-sm"
+                style={{ border: "1px solid rgba(234,230,240,0.25)", color: "rgba(234,230,240,0.7)", background: "rgba(10,14,39,0.6)", touchAction: "manipulation", whiteSpace: noDisabled ? "normal" : "nowrap", maxWidth: 300, cursor: noDisabled ? "not-allowed" : "pointer" }}>
+                {noDisabled ? "this button has been disabled for your safety" : NO_TEXT[noTries]}
+              </motion.button>
+            )}
+          </motion.div>
+        )}
+
+        {/* ── 5. forgiven ── */}
+        {stage === "forgiven" && (
+          <motion.div key="forgiven" className="absolute inset-0 flex flex-col items-center justify-center text-center px-7"
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.8 }}>
+            {[...Array(26)].map((_, i) => (
+              <motion.span key={i} className="absolute pointer-events-none"
+                initial={{ opacity: 1, x: 0, y: 0, scale: 0.6 }}
+                animate={{ opacity: 0, x: Math.cos((i / 26) * Math.PI * 2) * (120 + (i % 4) * 50), y: Math.sin((i / 26) * Math.PI * 2) * (120 + (i % 4) * 50) - 40, scale: 1.2, rotate: (i % 2 ? 1 : -1) * 40 }}
+                transition={{ duration: 2.2, ease: "easeOut", delay: i * 0.02 }}
+                style={{ fontSize: 16 + (i % 3) * 6, color: ["#E8C39E", "#E0A8B8", "#F3D9BD"][i % 3] }}>
+                ♥
+              </motion.span>
+            ))}
+            <h1 className="display font-light leading-tight mb-4" style={{ fontSize: "clamp(2rem,8vw,3.4rem)", color: "#E8C39E" }}>
+              Thank you.
+            </h1>
+            <p className="display italic text-lg sm:text-xl max-w-md" style={{ color: "#EAE6F0" }}>Now look at me on the call. I'm right here, and I'm not going quiet again.</p>
+            <p className="text-xs italic mt-3" style={{ color: "rgba(234,230,240,0.5)" }}>(and yes. still your stupid. always.)</p>
+            <motion.button initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 2.2, duration: 1 }}
+              whileTap={{ scale: 0.96 }} onClick={onDone}
+              className="mt-12 px-8 py-3 rounded-full text-sm"
+              style={{ border: "1px solid rgba(232,195,158,0.4)", color: "rgba(234,230,240,0.85)", background: "rgba(255,255,255,0.04)" }}>
+              continue to your site
+            </motion.button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </motion.div>
+  );
+}
+
 /* ============================ SCENE WRAPPER ============================ */
 
 function Scene({ children, className = "", tall = false, id, hidden = false }) {
@@ -3159,6 +3443,8 @@ export default function App() {
   // on this site is sent to the browser, so the page itself no longer needs a gate.
   const unlocked = true;
   const [entered, setEntered] = useState(false);
+  // shows on every visit while APOLOGY_MODE is true
+  const [apologyDone, setApologyDone] = useState(!APOLOGY_MODE);
 
   // intro veil — give the cosmos a beat to initialize, then reveal
   useEffect(() => {
@@ -3425,6 +3711,11 @@ export default function App() {
         )}
       </AnimatePresence>
 
+      {/* APOLOGY MODE — shown before the site until she forgives */}
+      <AnimatePresence>
+        {!loading && !apologyDone && <ApologyMode onDone={() => setApologyDone(true)} />}
+      </AnimatePresence>
+
       {/* RIDE OVERLAY — app level so the content fade never dims it */}
       <AnimatePresence>
         {riding && (
@@ -3539,7 +3830,7 @@ export default function App() {
 
       {/* ENTRY (pre-journey) */}
       <AnimatePresence>
-        {unlocked && !entered && (
+        {unlocked && apologyDone && !entered && (
           <motion.section
             className="fixed inset-0 flex items-center justify-center px-6"
             style={{ zIndex: 20 }}
